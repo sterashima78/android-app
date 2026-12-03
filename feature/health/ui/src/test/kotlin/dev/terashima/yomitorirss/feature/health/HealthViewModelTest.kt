@@ -189,10 +189,80 @@ class HealthViewModelTest {
     }
   }
 
+  @Test
+  fun exportReReadsTheSelectedPeriodOnlyAfterDocumentSelection() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val repository = FakeHealthRepository()
+      val writes = mutableListOf<Pair<String, String>>()
+      val viewModel = HealthViewModel(repository, FIXED_CLOCK, UTC, HealthCsvWriter { uri, csv ->
+        writes.add(uri to csv)
+      })
+      advanceUntilIdle()
+      assertEquals("daily_summary_2026-08-19_2026-08-19.csv", viewModel.prepareCsvExport(HealthCsvExport.DAILY_SUMMARY))
+      assertTrue(writes.isEmpty())
+      assertEquals(1, repository.readCalls)
+      repository.overview = HealthOverview(dailySummaries = listOf(DailyHealthSummary(LocalDate.parse("2026-08-19"), steps = 10)))
+      viewModel.finishCsvExport("content://test/document")
+      advanceUntilIdle()
+      assertEquals(2, repository.readCalls)
+      assertEquals("content://test/document", writes.single().first)
+      assertTrue(writes.single().second.contains("2026-08-19,10,,,,,"))
+      assertFalse(viewModel.exportState.value.busy)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun cancellationAndRevokedPermissionDoNotExport() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val repository = FakeHealthRepository()
+      var writes = 0
+      val viewModel = HealthViewModel(repository, FIXED_CLOCK, UTC, HealthCsvWriter { _, _ -> writes++ })
+      advanceUntilIdle()
+      viewModel.prepareCsvExport(HealthCsvExport.BODY_FAT)
+      viewModel.finishCsvExport(null)
+      advanceUntilIdle()
+      assertEquals(0, writes)
+      assertFalse(viewModel.exportState.value.busy)
+      viewModel.prepareCsvExport(HealthCsvExport.BODY_FAT)
+      repository.hasPermissions = false
+      viewModel.finishCsvExport("content://test/document")
+      advanceUntilIdle()
+      assertEquals(0, writes)
+      assertEquals(1, repository.readCalls)
+      assertFalse(viewModel.exportState.value.busy)
+      assertTrue(viewModel.exportState.value.message != null)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun writeFailureIsReportedAndCanBeRetried() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, HealthCsvWriter { _, _ ->
+        error("synthetic failure")
+      })
+      advanceUntilIdle()
+      viewModel.prepareCsvExport(HealthCsvExport.NUTRITION)
+      viewModel.finishCsvExport("content://test/document")
+      advanceUntilIdle()
+      assertFalse(viewModel.exportState.value.busy)
+      assertTrue(viewModel.exportState.value.message != null)
+      assertTrue(viewModel.prepareCsvExport(HealthCsvExport.NUTRITION) != null)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
   private class FakeHealthRepository(
     private val availability: HealthAvailability = HealthAvailability.AVAILABLE,
-    private val hasPermissions: Boolean = true,
-    private val overview: HealthOverview = HealthOverview(),
+    var hasPermissions: Boolean = true,
+    var overview: HealthOverview = HealthOverview(),
     private val historyAccess: HealthHistoryAccess = HealthHistoryAccess.AVAILABLE,
   ) : HealthRepository {
     var lastStart: Instant? = null
