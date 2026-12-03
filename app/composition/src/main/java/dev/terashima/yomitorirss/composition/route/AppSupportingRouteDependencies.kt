@@ -52,7 +52,7 @@ internal class AppSupportingRouteDependencies(
   val health: HealthRouteDependencies by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
     val repository = container.healthRepository
     HealthRouteDependencies(
-      viewModelFactory = HealthViewModel.Factory(repository),
+      viewModelFactory = HealthViewModel.Factory(repository, container.healthCsvWriter),
       readPermissions = repository.requestPermissions(),
     )
   }
