@@ -38,10 +38,10 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
         }
       }
     } ?: error("Cannot list export folder")
-    check(matches.size <= 1) { "Duplicate export filename" }
-    val uri = matches.singleOrNull()
-      ?: DocumentsContract.createDocument(resolver, parent, "text/csv", name)
-      ?: error("Cannot create export file")
+    val uri = resolveFixedExportDocument(matches) {
+      DocumentsContract.createDocument(resolver, parent, "text/csv", name)
+        ?: error("Cannot create export file")
+    }
     // Do not keep creating files if the provider silently changes the requested name.
     val actualName = resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
       ?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -57,4 +57,9 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
 
   private fun parentUri(folder: Uri): Uri =
     DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+}
+
+internal fun <T> resolveFixedExportDocument(matches: List<T>, create: () -> T): T {
+  check(matches.size <= 1) { "Duplicate export filename" }
+  return matches.singleOrNull() ?: create()
 }
