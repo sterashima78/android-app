@@ -64,6 +64,17 @@ class HealthConnectHealthRepository(context: Context) : HealthRepository {
     }
   }
 
+  fun exportPermissionsSupported(): Boolean =
+    historyFeatureAvailable() &&
+      client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
+      HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+
+  suspend fun hasExportPermissions(): Boolean =
+    exportPermissionsSupported() &&
+      client.permissionController.getGrantedPermissions().containsAll(
+        READ_PERMISSIONS + setOf(HISTORY_PERMISSION, HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND),
+      )
+
   fun requestPermissions(): Set<String> =
     READ_PERMISSIONS + if (historyFeatureAvailable()) setOf(HISTORY_PERMISSION) else emptySet()
 
