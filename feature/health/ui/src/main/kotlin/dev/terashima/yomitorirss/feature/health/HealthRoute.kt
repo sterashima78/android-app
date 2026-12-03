@@ -1,6 +1,7 @@
 package dev.terashima.yomitorirss.feature.health
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +49,10 @@ fun HealthRoute(
 ) {
   val viewModel: HealthViewModel = viewModel(factory = viewModelFactory)
   val state by viewModel.state.collectAsState()
+  val exportState by viewModel.exportState.collectAsState()
+  val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    viewModel.finishCsvExport(uri?.toString())
+  }
   val permissionLauncher = rememberLauncherForActivityResult(
     PermissionController.createRequestPermissionResultContract(),
   ) {
@@ -55,6 +61,10 @@ fun HealthRoute(
 
   HealthScreen(
     state = state,
+    exportState = exportState,
+    onExport = { type ->
+      viewModel.prepareCsvExport(type)?.let { name -> csvLauncher.launch(name) }
+    },
     onSelectPeriod = viewModel::selectPeriod,
     onSelectDate = viewModel::selectDate,
     onPrevious = viewModel::movePrevious,
@@ -69,6 +79,8 @@ fun HealthRoute(
 @Composable
 private fun HealthScreen(
   state: HealthUiState,
+  exportState: HealthExportState,
+  onExport: (HealthCsvExport) -> Unit,
   onSelectPeriod: (HealthPeriod) -> Unit,
   onSelectDate: (LocalDate) -> Unit,
   onPrevious: () -> Unit,
@@ -113,6 +125,8 @@ private fun HealthScreen(
     }
     is HealthUiState.Content -> HealthContent(
       state = state,
+      exportState = exportState,
+      onExport = onExport,
       onSelectPeriod = onSelectPeriod,
       onSelectDate = onSelectDate,
       onPrevious = onPrevious,
@@ -128,6 +142,8 @@ private fun HealthScreen(
 @Composable
 private fun HealthContent(
   state: HealthUiState.Content,
+  exportState: HealthExportState,
+  onExport: (HealthCsvExport) -> Unit,
   onSelectPeriod: (HealthPeriod) -> Unit,
   onSelectDate: (LocalDate) -> Unit,
   onPrevious: () -> Unit,
@@ -138,6 +154,7 @@ private fun HealthContent(
   modifier: Modifier = Modifier,
 ) {
   var showDatePicker by remember { mutableStateOf(false) }
+  var showExportPicker by remember { mutableStateOf(false) }
   val latestBodyFatPercentage = latestBodyFatPercentage(state.overview.bodyFatMeasurements)
   val isDay = state.period == HealthPeriod.DAY
   val metrics = listOf(
@@ -157,6 +174,30 @@ private fun HealthContent(
       onSelect = { date ->
         showDatePicker = false
         onSelectDate(date)
+      },
+    )
+  }
+
+  if (showExportPicker) {
+    AlertDialog(
+      onDismissRequest = { showExportPicker = false },
+      title = { Text("選択期間のCSV出力") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("健康データを選択した保存先に書き出します。運動セッションにはタイトルやメモも含まれます。共有設定に注意してください。")
+          HealthCsvExport.entries.forEach { type ->
+            OutlinedButton(
+              onClick = {
+                showExportPicker = false
+                onExport(type)
+              },
+              modifier = Modifier.fillMaxWidth(),
+            ) { Text(type.label) }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showExportPicker = false }) { Text("キャンセル") }
       },
     )
   }
@@ -205,6 +246,16 @@ private fun HealthContent(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+    }
+    item {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(
+          onClick = { showExportPicker = true },
+          enabled = !exportState.busy,
+          modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (exportState.busy) "CSV出力中" else "選択期間をCSV出力") }
+        exportState.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
       }
     }
     item {
