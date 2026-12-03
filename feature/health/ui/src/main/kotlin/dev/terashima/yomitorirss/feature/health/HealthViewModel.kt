@@ -68,7 +68,7 @@ class HealthViewModel(
   fun prepareScheduledExport(startDate: LocalDate): Boolean {
     if (_exportBusy.value) return false
     _exportMessage.value = null
-    if (exportController?.permissionsSupported() != true) {
+    if (runCatching { exportController?.permissionsSupported() == true }.getOrDefault(false).not()) {
       _exportMessage.value = "この端末では履歴またはバックグラウンド読取が利用できません"
       return false
     }
