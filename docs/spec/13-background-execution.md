@@ -10,6 +10,7 @@ models:
 - Backup Contextが保持する各ローカル時刻ごとにone-shot workを予約し、schedule triggerは次回同時刻を再予約する。
 <!-- /formal-requirement -->
 - 実バックアップjobは既存のnetwork constraintに従って実行する。
+- Healthの定期CSV出力は明示設定済みの場合に限りHealth-ownedのunique periodic workを約24時間ごとに実行する。ネットワーク制約とHealth Connectのバックグラウンド読取権限を必要とし、健康データ本体をWorkManager Dataへ保存しない。詳細は[8.4 Health](08-task-calendar-workout-health.md#84-health)を参照する。
 - Chat等の対話sessionを除くone-shot AI生成・分類・学習はowning featureのdurable background taskから実行する。feature UI / ViewModelは推論adapterを直接実行せず、task controller / schedulerへの登録とstate projectionだけを行う。
 - Workoutのメニュー提案・完了後レビュー、Knowledgeのユーザー指定ページ生成・AI編集、Libraryの単冊整理候補生成・シリーズ再整理もこのbackground-only境界に従う。
 - WorkManager `Data` はID・enum等のbounded metadataに限定する。サイズが入力依存のAI入力・出力や、画面再生成後にも回収すべき未消費結果はowning featureのapp-private durable stateへ保持し、task controllerから再発見できるようにする。transient task stateは端末backupの正本にはしない。
