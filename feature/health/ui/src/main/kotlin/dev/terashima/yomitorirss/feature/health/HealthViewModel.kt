@@ -48,60 +48,76 @@ sealed interface HealthUiState {
   data class Error(val message: String) : HealthUiState
 }
 
-data class HealthExportState(val busy: Boolean = false, val message: String? = null)
-
 class HealthViewModel(
   private val repository: HealthRepository,
   private val clock: Clock = Clock.systemDefaultZone(),
   private val zoneId: ZoneId = ZoneId.systemDefault(),
-  private val csvWriter: HealthCsvWriter? = null,
+  private val exportController: HealthExportController? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow<HealthUiState>(HealthUiState.Loading)
   val state: StateFlow<HealthUiState> = _state.asStateFlow()
 
-  private val _exportState = MutableStateFlow(HealthExportState())
-  val exportState: StateFlow<HealthExportState> = _exportState.asStateFlow()
-  private var pendingExport: Pair<HealthCsvExport, HealthDateRange>? = null
+  val exportStatus: StateFlow<HealthExportStatus> =
+    exportController?.status ?: MutableStateFlow(HealthExportStatus())
+  private val _exportMessage = MutableStateFlow<String?>(null)
+  val exportMessage = _exportMessage.asStateFlow()
+  private val _exportBusy = MutableStateFlow(false)
+  val exportBusy = _exportBusy.asStateFlow()
+  private var pendingStartDate: LocalDate? = null
 
-  fun prepareCsvExport(type: HealthCsvExport): String? {
-    val content = _state.value as? HealthUiState.Content ?: return null
-    if (_exportState.value.busy || csvWriter == null) return null
-    pendingExport = type to content.range
-    _exportState.value = HealthExportState(busy = true)
-    return "${type.fileStem}_${content.range.startDate}_${content.range.endDateExclusive.minusDays(1)}.csv"
+  fun prepareScheduledExport(startDate: LocalDate): Boolean {
+    if (_exportBusy.value) return false
+    _exportMessage.value = null
+    if (exportController?.permissionsSupported() != true) {
+      _exportMessage.value = "この端末では履歴またはバックグラウンド読取が利用できません"
+      return false
+    }
+    if (startDate > currentDate()) return false
+    pendingStartDate = startDate
+    _exportBusy.value = true
+    return true
   }
 
-  fun finishCsvExport(documentUri: String?) {
-    val request = pendingExport ?: return
-    pendingExport = null
-    if (documentUri == null) {
-      _exportState.value = HealthExportState()
+  fun cancelScheduledExport(message: String? = null) {
+    pendingStartDate = null
+    _exportBusy.value = false
+    _exportMessage.value = message
+  }
+
+  fun finishScheduledExport(folderUri: String?) {
+    val start = pendingStartDate ?: return
+    pendingStartDate = null
+    if (folderUri == null) {
+      cancelScheduledExport()
       return
     }
     viewModelScope.launch {
       try {
-        check(repository.availability() == HealthAvailability.AVAILABLE)
-        check(repository.hasRequiredPermissions())
-        val (type, range) = request
-        if (range.requiresHistory(currentDate())) {
-          check(repository.historyAccess() == HealthHistoryAccess.AVAILABLE)
-        }
-        val start = range.startDate.atStartOfDay(zoneId).toInstant()
-        val end = minOf(range.endDateExclusive.atStartOfDay(zoneId).toInstant(), Instant.now(clock))
-        check(start < end)
-        val overview = repository.readOverview(start, end)
-        check(repository.hasRequiredPermissions())
-        if (range.requiresHistory(currentDate())) {
-          check(repository.historyAccess() == HealthHistoryAccess.AVAILABLE)
-        }
-        checkNotNull(csvWriter).write(documentUri, type.encode(overview))
-        _exportState.value = HealthExportState(message = "CSVを出力しました")
-      } catch (error: CancellationException) {
-        throw error
+        checkNotNull(exportController).configure(folderUri, start)
+        _exportMessage.value = "定期出力を設定しました"
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (_: Exception) {
-        _exportState.value = HealthExportState(message = "CSVを出力できませんでした。権限と保存先を確認してください")
+        _exportMessage.value = "設定できませんでした。権限と保存先を確認してください"
       } finally {
-        if (_exportState.value.busy) _exportState.value = HealthExportState()
+        _exportBusy.value = false
+      }
+    }
+  }
+
+  fun disableScheduledExport() {
+    if (_exportBusy.value) return
+    _exportBusy.value = true
+    viewModelScope.launch {
+      try {
+        checkNotNull(exportController).disable()
+        _exportMessage.value = "定期出力を停止しました"
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        _exportMessage.value = "定期出力の停止に失敗しました"
+      } finally {
+        _exportBusy.value = false
       }
     }
   }
@@ -217,10 +233,10 @@ class HealthViewModel(
 
   class Factory(
     private val repository: HealthRepository,
-    private val csvWriter: HealthCsvWriter? = null,
+    private val exportController: HealthExportController? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository, csvWriter = csvWriter) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository, exportController = exportController) as T
   }
 }
 
