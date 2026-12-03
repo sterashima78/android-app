@@ -117,6 +117,7 @@ ADR を後から現在形へ書き換えることは避け、後続判断で変�
 - [ADR-0252: 埋め込みゲームの画面向きを Activity 境界で固定する](0252-lock-embedded-game-orientation.md)
 
 ### Health
+- [ADR-0296: Allow explicit health read model CSV export](0296-explicit-health-csv-export.md)
 
 - [ADR-0127: Health Connect を読み取り専用 Health Context の外部データソースとする](0127-health-connect-read-only.md)
 - [ADR-0131: Workout を source of truth として Health Connect へ一方向 export する](0131-workout-health-connect-export.md)
