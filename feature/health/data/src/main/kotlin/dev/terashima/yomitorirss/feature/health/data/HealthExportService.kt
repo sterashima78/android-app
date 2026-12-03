@@ -53,7 +53,9 @@ class HealthExportService(
       resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
       folder.checkPermission(uri)
       val name = folder.displayName(uri)
-      check(preferences.edit().putString("folder_uri", uri.toString())
+      val edit = preferences.edit()
+      HealthCsvExport.entries.forEach { edit.remove("document_${it.fileStem}") }
+      check(edit.putString("folder_uri", uri.toString())
         .putString("folder_name", name).putString("start_date", startDate.toString())
         .remove("status").commit())
       mutableStatus.value = readStatus()
@@ -89,7 +91,11 @@ class HealthExportService(
         for ((type, csv) in csvs) {
           coroutineContext.ensureActive()
           check(repository.hasExportPermissions())
-          folder.write(uri, type, csv)
+          val key = "document_${type.fileStem}"
+          val remembered = preferences.getString(key, null)?.let(Uri::parse)
+          folder.write(uri, type, csv, remembered) { document ->
+            check(preferences.edit().putString(key, document.toString()).commit())
+          }
         }
         recordStatus("最終出力: ${Instant.now()}")
       } catch (cancelled: CancellationException) {
