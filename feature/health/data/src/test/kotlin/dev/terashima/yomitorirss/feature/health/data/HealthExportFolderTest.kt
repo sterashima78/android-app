@@ -21,6 +21,19 @@ class HealthExportFolderTest {
   }
 
   @Test
+  fun rememberedIdentitySurvivesDelayedFolderListing() {
+    val selected = resolveFixedExportDocument(emptyList(), "document-1") {
+      error("Must not create")
+    }
+    assertEquals("document-1", selected)
+    assertThrows(IllegalStateException::class.java) {
+      resolveFixedExportDocument(listOf("different-document"), "document-1") {
+        error("Must not create")
+      }
+    }
+  }
+
+  @Test
   fun ambiguousNamesFailWithoutCreatingAnotherDocument() {
     var creations = 0
     assertThrows(IllegalStateException::class.java) {
