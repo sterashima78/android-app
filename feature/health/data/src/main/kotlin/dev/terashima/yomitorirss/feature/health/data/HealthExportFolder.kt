@@ -29,7 +29,7 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
       arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
       null, null, null,
     )?.use { cursor ->
-      buildList {
+      buildList<Uri> {
         while (cursor.moveToNext()) {
           if (cursor.getString(1) == name) {
             check(cursor.getString(2) != DocumentsContract.Document.MIME_TYPE_DIR)
