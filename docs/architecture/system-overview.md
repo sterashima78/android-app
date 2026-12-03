@@ -231,7 +231,7 @@ Health <---- read-only ------- Health Connect
 - Workout はアプリ内運動記録の source of truth。完了履歴は当日メニューのsnapshotを保持し、Workout AI の日付単位レビューもWorkout-owned user dataとして保持する。
 - WorkoutのセットにはRPE・フォーム状態・負荷条件・入力された直前の休憩秒数を任意で保持し、既存のWorkout保存・履歴・バックアップを通して管理する。休憩入力はインターバル設定値から初期化し手動で変更・削除可能。設定値を実測値と断定せず、AIは記録にない値を推定しない。
 - Workout AI の保存済みレビューは次回メニュー提案の二次情報として同じContext内で再利用し、実績・メモ・方針を一次情報として優先する。
-- Health は Health Connect の read model を扱い、read data をアプリ DB へ複製しない。利用者の明示操作で選択したドキュメントにCSVを出力できる。
+- Health は Health Connect の read model を扱い、read data をアプリ DB へ複製しない。利用者が明示的に有効化した場合だけ、Health-owned Workerが選択フォルダの固定名CSVを定期更新する。
 - Workout -> Health Connect は一方向 export とし、Health Connect -> Workout 同期へ拡張しない。
 
 Evidence:
