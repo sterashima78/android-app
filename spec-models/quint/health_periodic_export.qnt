@@ -9,14 +9,14 @@
 // Disabling and writing are serialized. Scheduling reconciliation is abstracted.
 
 module health_periodic_export {
-  var enabled: bool
+  var exportEnabled: bool
   var configured: bool
   var permissions: bool
   var scheduled: bool
   var wrote: bool
 
   action init = all {
-    enabled' = false,
+    exportEnabled' = false,
     configured' = false,
     permissions' = false,
     scheduled' = false,
@@ -24,7 +24,7 @@ module health_periodic_export {
   }
 
   action grant = all {
-    enabled' = enabled,
+    exportEnabled' = exportEnabled,
     configured' = configured,
     permissions' = true,
     scheduled' = scheduled,
@@ -32,7 +32,7 @@ module health_periodic_export {
   }
 
   action revoke = all {
-    enabled' = enabled,
+    exportEnabled' = exportEnabled,
     configured' = configured,
     permissions' = false,
     scheduled' = scheduled,
@@ -41,7 +41,7 @@ module health_periodic_export {
 
   action configure = all {
     permissions,
-    enabled' = true,
+    exportEnabled' = true,
     configured' = true,
     permissions' = permissions,
     scheduled' = true,
@@ -49,7 +49,7 @@ module health_periodic_export {
   }
 
   action disable = all {
-    enabled' = false,
+    exportEnabled' = false,
     configured' = false,
     permissions' = permissions,
     scheduled' = false,
@@ -57,15 +57,15 @@ module health_periodic_export {
   }
 
   action tick = all {
-    enabled' = enabled,
+    exportEnabled' = exportEnabled,
     configured' = configured,
     permissions' = permissions,
     scheduled' = scheduled,
-    wrote' = (enabled and configured and permissions and scheduled),
+    wrote' = (exportEnabled and configured and permissions and scheduled),
   }
 
   action step = any { grant, revoke, configure, disable, tick }
-  val scheduleRequiresConfiguration = scheduled implies (enabled and configured)
-  val outputRequiresAuthorization = wrote implies (enabled and configured and permissions and scheduled)
+  val scheduleRequiresConfiguration = scheduled implies (exportEnabled and configured)
+  val outputRequiresAuthorization = wrote implies (exportEnabled and configured and permissions and scheduled)
   val safety = scheduleRequiresConfiguration and outputRequiresAuthorization
 }
