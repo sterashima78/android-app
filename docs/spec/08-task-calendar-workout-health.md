@@ -94,12 +94,17 @@ id: HEALTH-READ-OWNERSHIP-001
 models:
   - spec-models/alloy/workout_health_data_boundary.als
 -->
-- Health Connect由来のread dataはアプリdatabaseへ複製せず、Health画面のread modelとして利用する。
+- Health Connect由来のread dataはアプリdatabaseへ複製せず、Health画面のread modelおよび明示操作によるユーザー選択ファイルへの出力にだけ利用する。
 - Health ConnectからWorkoutへのimport / 双方向同期は行わない。
 - アプリ内Workoutのexport以外の健康データを書き込まない。
 <!-- /formal-requirement -->
 
+- Health画面の選択期間を対象として日別集計、体脂肪率、栄養、運動セッション、運動内訳のCSVを個別に出力できる。日別集計には体重・心拍・睡眠の集計値を含み、運動セッションにはタイトル・メモを含む。個別の体重・心拍・睡眠ステージは現段階の出力対象外とする。
+- 出力は利用者が明示的に種類と保存先を選択した場合だけ実行し、書き出し直前に権限を確認して選択期間を再取得する。取消しや読取失敗時はデータを書き出さず、失敗は画面に表示する。
+- CSVはUTF-8、日時はUTC、列名には単位を含め、未取得値を空欄にする。運動内訳のsession indexは同じ期間のセッション出力に対応する出力内の番号であり、永続IDではない。自由記述が表計算の式として解釈されることを防ぐ。
+- 保存先は端末のドキュメント選択画面で選択する。自動出力、保存先の永続化、外部API連携は初期実装に含まない。
+
 ### 形式モデル
 
-- [Alloy: `workout_health_data_boundary.als`](../../spec-models/alloy/workout_health_data_boundary.als) — Health由来read dataをHealth read modelだけへ限定し、WorkoutへのimportやAI入力、app databaseへの複製を禁止する。
+- [Alloy: `workout_health_data_boundary.als`](../../spec-models/alloy/workout_health_data_boundary.als) — Health由来read dataをHealth read modelと明示操作で選択された出力先だけへ限定し、WorkoutへのimportやAI入力、app databaseへの複製を禁止する。
 - [Alloy: `health_exercise_deduplication.als`](../../spec-models/alloy/health_exercise_deduplication.als) — 運動sessionの代表projection、同一提供元の非完全一致保持、cross-origin重複証拠、kept集合の重複排除を検査する。
