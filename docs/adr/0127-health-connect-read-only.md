@@ -4,7 +4,7 @@
 - Date: 2026-08-19
 - Amended: 2026-08-22
 - Refines: [ADR-0001](0001-layered-architecture.md), [ADR-0003](0003-multi-module-architecture.md), [ADR-0106](0106-domain-context-aggregate-and-persistence-ownership.md), [ADR-0126](0126-android-platform-baseline.md)
-- Refined by: [ADR-0296](0296-explicit-health-csv-export.md) for the explicit user-selected CSV document export exception.
+- Refined by: [ADR-0296](0296-explicit-health-csv-export.md) for the explicitly enabled periodic CSV export and background-read exception.
 - Refined by: [ADR-0131](0131-workout-health-connect-export.md) for the one-way Workout -> Health Connect write path
 
 ## Context
