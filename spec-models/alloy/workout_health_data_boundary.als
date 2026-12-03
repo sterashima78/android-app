@@ -38,8 +38,11 @@ sig HealthWrite {
 
 fact HealthReadBoundary {
   all datum: HealthReadDatum |
-    datum.flowsTo = HealthReadModel +
-      (if datum in ExplicitExportAuthorization then UserSelectedDocument else none)
+    {
+      HealthReadModel in datum.flowsTo
+      datum.flowsTo in HealthReadModel + UserSelectedDocument
+      (UserSelectedDocument in datum.flowsTo) iff (datum in ExplicitExportAuthorization)
+    }
 }
 
 fact WorkoutWriteBoundary {
@@ -49,8 +52,11 @@ fact WorkoutWriteBoundary {
 
 assert HealthReadOnlyReachesAllowedDestinations {
   all datum: HealthReadDatum |
-    datum.flowsTo = HealthReadModel +
-      (if datum in ExplicitExportAuthorization then UserSelectedDocument else none)
+    {
+      HealthReadModel in datum.flowsTo
+      datum.flowsTo in HealthReadModel + UserSelectedDocument
+      (UserSelectedDocument in datum.flowsTo) iff (datum in ExplicitExportAuthorization)
+    }
 }
 
 assert HealthReadNeverPersistsInAppDatabase {
