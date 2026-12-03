@@ -61,7 +61,7 @@ module health_periodic_export {
     configured' = configured,
     permissions' = permissions,
     scheduled' = scheduled,
-    wrote' = enabled and configured and permissions and scheduled,
+    wrote' = (enabled and configured and permissions and scheduled),
   }
 
   action step = any { grant, revoke, configure, disable, tick }
