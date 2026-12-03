@@ -197,6 +197,8 @@ class AppContainer(
   }
 
   internal val healthRepository get() = healthRuntime.healthRepository
+  internal val healthExportService get() = healthRuntime.exportService
+  internal val healthExportWorkerFactory get() = healthRuntime.exportWorkerFactory
   internal val libraryRuntime get() = libraryRuntimeDependencies.runtime
   internal val videoRuntime get() = videoRuntimeDependencies.runtime
   internal val libraryWorkerRuntime get() = libraryRuntime.workerRuntime
@@ -282,6 +284,7 @@ class AppContainer(
 
   fun startBackgroundRuntime() {
     backgroundRuntime.start()
+    runCatching { healthExportService.reconcileSchedule() }
     podcastRuntime.restoreSchedules()
   }
 }

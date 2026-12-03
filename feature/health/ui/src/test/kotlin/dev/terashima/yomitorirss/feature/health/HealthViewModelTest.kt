@@ -4,6 +4,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -186,6 +187,63 @@ class HealthViewModelTest {
       assertEquals(Instant.parse("2026-08-19T12:00:00Z"), repository.lastEnd)
     } finally {
       Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun scheduledExportRequiresSelectionAndCanBeStopped() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val controller = FakeExportController()
+      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, controller)
+      advanceUntilIdle()
+      val start = LocalDate.parse("2026-08-12")
+      assertTrue(viewModel.prepareScheduledExport(start))
+      assertFalse(controller.status.value.enabled)
+      viewModel.finishScheduledExport(null)
+      advanceUntilIdle()
+      assertFalse(controller.status.value.enabled)
+      assertFalse(viewModel.exportBusy.value)
+      assertTrue(viewModel.prepareScheduledExport(start))
+      viewModel.finishScheduledExport("content://test/tree/folder")
+      advanceUntilIdle()
+      assertEquals(start, controller.status.value.startDate)
+      assertEquals(1, controller.configureCalls)
+      viewModel.disableScheduledExport()
+      advanceUntilIdle()
+      assertFalse(controller.status.value.enabled)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun unsupportedBackgroundReadDoesNotConfigureExport() = runTest {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    try {
+      val controller = FakeExportController(supported = false)
+      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, controller)
+      advanceUntilIdle()
+      assertFalse(viewModel.prepareScheduledExport(LocalDate.parse("2026-08-12")))
+      viewModel.finishScheduledExport("content://test/tree/folder")
+      advanceUntilIdle()
+      assertEquals(0, controller.configureCalls)
+      assertTrue(viewModel.exportMessage.value != null)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  private class FakeExportController(private val supported: Boolean = true) : HealthExportController {
+    override val status = MutableStateFlow(HealthExportStatus())
+    var configureCalls = 0
+    override fun permissionsSupported() = supported
+    override suspend fun configure(folderUri: String, startDate: LocalDate) {
+      configureCalls++
+      status.value = HealthExportStatus(startDate, "test")
+    }
+    override suspend fun disable() {
+      status.value = HealthExportStatus()
     }
   }
 

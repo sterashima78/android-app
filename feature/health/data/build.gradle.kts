@@ -17,8 +17,10 @@ android {
 }
 
 dependencies {
+  implementation("androidx.work:work-runtime-ktx:2.11.2")
   implementation(project(":feature:health:domain"))
   implementation("androidx.health.connect:connect-client:1.1.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
   testImplementation(libs.junit4)
 }

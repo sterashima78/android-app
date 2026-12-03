@@ -52,9 +52,75 @@ class HealthViewModel(
   private val repository: HealthRepository,
   private val clock: Clock = Clock.systemDefaultZone(),
   private val zoneId: ZoneId = ZoneId.systemDefault(),
+  private val exportController: HealthExportController? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow<HealthUiState>(HealthUiState.Loading)
   val state: StateFlow<HealthUiState> = _state.asStateFlow()
+
+  val exportStatus: StateFlow<HealthExportStatus> =
+    exportController?.status ?: MutableStateFlow(HealthExportStatus())
+  private val _exportMessage = MutableStateFlow<String?>(null)
+  val exportMessage = _exportMessage.asStateFlow()
+  private val _exportBusy = MutableStateFlow(false)
+  val exportBusy = _exportBusy.asStateFlow()
+  private var pendingStartDate: LocalDate? = null
+
+  fun prepareScheduledExport(startDate: LocalDate): Boolean {
+    if (_exportBusy.value) return false
+    _exportMessage.value = null
+    if (runCatching { exportController?.permissionsSupported() == true }.getOrDefault(false).not()) {
+      _exportMessage.value = "この端末では履歴またはバックグラウンド読取が利用できません"
+      return false
+    }
+    if (startDate > currentDate()) return false
+    pendingStartDate = startDate
+    _exportBusy.value = true
+    return true
+  }
+
+  fun cancelScheduledExport(message: String? = null) {
+    pendingStartDate = null
+    _exportBusy.value = false
+    _exportMessage.value = message
+  }
+
+  fun finishScheduledExport(folderUri: String?) {
+    val start = pendingStartDate ?: return
+    pendingStartDate = null
+    if (folderUri == null) {
+      cancelScheduledExport()
+      return
+    }
+    viewModelScope.launch {
+      try {
+        checkNotNull(exportController).configure(folderUri, start)
+        _exportMessage.value = "定期出力を設定しました"
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        _exportMessage.value = "設定できませんでした。権限と保存先を確認してください"
+      } finally {
+        _exportBusy.value = false
+      }
+    }
+  }
+
+  fun disableScheduledExport() {
+    if (_exportBusy.value) return
+    _exportBusy.value = true
+    viewModelScope.launch {
+      try {
+        checkNotNull(exportController).disable()
+        _exportMessage.value = "定期出力を停止しました"
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        _exportMessage.value = "定期出力の停止に失敗しました"
+      } finally {
+        _exportBusy.value = false
+      }
+    }
+  }
 
   private var selectedPeriod = HealthPeriod.DAY
   private var selectedDate = currentDate()
@@ -165,9 +231,12 @@ class HealthViewModel(
 
   private fun currentDate(): LocalDate = LocalDate.ofInstant(Instant.now(clock), zoneId)
 
-  class Factory(private val repository: HealthRepository) : ViewModelProvider.Factory {
+  class Factory(
+    private val repository: HealthRepository,
+    private val exportController: HealthExportController? = null,
+  ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository, exportController = exportController) as T
   }
 }
 

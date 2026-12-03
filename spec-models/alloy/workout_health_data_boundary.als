@@ -5,25 +5,29 @@
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> HealthReadNeverFeedsWorkoutOrAi
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> OnlyCompletedWorkoutMayWriteHealthData
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> NoDerivedWorkoutMetricWrite
-// - HEALTH-READ-OWNERSHIP-001@sha256:0c8cc86386d388c6a1427640a1059d59ef1fdf819777dfc5a804456f5277b672 -> HealthReadStaysInReadModel
-// - HEALTH-READ-OWNERSHIP-001@sha256:0c8cc86386d388c6a1427640a1059d59ef1fdf819777dfc5a804456f5277b672 -> HealthReadNeverPersistsInAppDatabase
-// - HEALTH-READ-OWNERSHIP-001@sha256:0c8cc86386d388c6a1427640a1059d59ef1fdf819777dfc5a804456f5277b672 -> OnlyCompletedWorkoutMayWriteHealthData
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> HealthReadOnlyReachesAllowedDestinations
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> HealthReadNeverPersistsInAppDatabase
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> OnlyCompletedWorkoutMayWriteHealthData
 //
 // Scope:
 // This model represents ownership and allowed data-flow relations, not platform
 // permission checks or record mapping. Health read values are abstract atoms;
-// the only modeled outbound write source is a completed app-owned Workout.
+// external document export is distinct from writing to the health platform;
+// only completed app-owned Workout may write to the health platform.
 // Runtime availability, permission gating, and concrete record conversion remain
 // covered by implementation tests.
 
 module workout_health_data_boundary
 
 abstract sig Destination {}
-one sig HealthReadModel, AppDatabase, WorkoutState, AiInput extends Destination {}
+one sig HealthReadModel, AppDatabase, WorkoutState, AiInput, UserSelectedDocument extends Destination {}
 
 sig HealthReadDatum {
   flowsTo: set Destination
 }
+
+// Abstract per-datum authorization from explicitly enabled and permitted periodic export.
+sig ExplicitExportAuthorization in HealthReadDatum {}
 
 abstract sig HealthWriteSource {}
 one sig CompletedWorkout, DerivedWorkoutMetric, ImportedHealthRead extends HealthWriteSource {}
@@ -34,7 +38,11 @@ sig HealthWrite {
 
 fact HealthReadBoundary {
   all datum: HealthReadDatum |
-    datum.flowsTo = HealthReadModel
+    {
+      HealthReadModel in datum.flowsTo
+      datum.flowsTo in HealthReadModel + UserSelectedDocument
+      (UserSelectedDocument in datum.flowsTo) iff (datum in ExplicitExportAuthorization)
+    }
 }
 
 fact WorkoutWriteBoundary {
@@ -42,9 +50,13 @@ fact WorkoutWriteBoundary {
     write.source = CompletedWorkout
 }
 
-assert HealthReadStaysInReadModel {
+assert HealthReadOnlyReachesAllowedDestinations {
   all datum: HealthReadDatum |
-    datum.flowsTo = HealthReadModel
+    {
+      HealthReadModel in datum.flowsTo
+      datum.flowsTo in HealthReadModel + UserSelectedDocument
+      (UserSelectedDocument in datum.flowsTo) iff (datum in ExplicitExportAuthorization)
+    }
 }
 
 assert HealthReadNeverPersistsInAppDatabase {
@@ -67,7 +79,7 @@ assert NoDerivedWorkoutMetricWrite {
     write.source = DerivedWorkoutMetric
 }
 
-check HealthReadStaysInReadModel for 8 expect 0
+check HealthReadOnlyReachesAllowedDestinations for 8 expect 0
 check HealthReadNeverPersistsInAppDatabase for 8 expect 0
 check HealthReadNeverFeedsWorkoutOrAi for 8 expect 0
 check OnlyCompletedWorkoutMayWriteHealthData for 8 expect 0
@@ -76,4 +88,6 @@ check NoDerivedWorkoutMetricWrite for 8 expect 0
 run RepresentativeBoundary {
   some HealthReadDatum
   some HealthWrite
+  some ExplicitExportAuthorization
+  some HealthReadDatum - ExplicitExportAuthorization
 } for 8 expect 1

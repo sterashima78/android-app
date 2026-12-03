@@ -94,12 +94,31 @@ id: HEALTH-READ-OWNERSHIP-001
 models:
   - spec-models/alloy/workout_health_data_boundary.als
 -->
-- Health Connect由来のread dataはアプリdatabaseへ複製せず、Health画面のread modelとして利用する。
+- Health Connect由来のread dataはアプリdatabaseへ複製せず、Health画面のread modelおよび明示的に有効化されたユーザー選択フォルダへの定期出力にだけ利用する。
 - Health ConnectからWorkoutへのimport / 双方向同期は行わない。
 - アプリ内Workoutのexport以外の健康データを書き込まない。
 <!-- /formal-requirement -->
 
+- 定期CSV出力の設定画面で選択期間の開始日と専用保存先フォルダを指定する。初回は実行可能になった時点、その後は約24時間ごとに開始日から現在までを再取得する。OSやネットワークの制約で遅延し得る。
+- 日別集計、体脂肪率、栄養、運動セッション、運動内訳の5種を出力する。体重・心拍・睡眠は日別集計値のみ、運動セッションにはタイトル・メモを含む。個別測定や睡眠ステージの出力は対象外とする。
+<!-- formal-requirement
+id: HEALTH-EXPORT-001
+models:
+  - spec-models/quint/health_periodic_export.qnt
+  - spec-models/alloy/health_export_files.als
+-->
+- 定期出力は利用者が明示的に有効化し、保存先と開始日を設定した場合に限り予約する。無効化後は新たな出力を開始しない。
+- 読取・履歴・バックグラウンド権限と保存先権限を確認できる場合だけ出力する。
+- データ種別ごとに固定ファイル名を1つ使用し、存在するファイルを更新する。日付別ファイルの追加や単純追記は行わない。
+<!-- /formal-requirement -->
+- 初回に解決したファイルのURIを端末ローカルに保持し、以降は同じファイルを利用する。記憶済みファイルが削除・改名された場合や同名ファイルが複数存在する場合は失敗とし、保存先の再設定なしに別ファイルを作成しない。出力前に全データを読み取って変換する。読取失敗時は既存ファイルを更新しない。書込失敗時は部分更新があり得るため、エラーを表示し次の実行で再取得・再出力する。
+- CSVはUTF-8、日時はUTC、列名には単位を含め、未取得値を空欄にする。運動内訳のsession indexは同じ実行内のセッション出力に対応する番号であり、永続IDではない。自由記述の数式解釈を防ぐ。
+- 開始日を後ろに変更すると古いデータが出力対象外となる。出力は元データのスナップショットであり、元データの削除も反映される。
+- 保存先設定・出力状態は端末ローカルに保持し、通常のbackupや端末移行には含めない。停止時に既存ファイルを削除しない。外部表計算APIや単発の手動出力は対象外とする。
+
 ### 形式モデル
 
-- [Alloy: `workout_health_data_boundary.als`](../../spec-models/alloy/workout_health_data_boundary.als) — Health由来read dataをHealth read modelだけへ限定し、WorkoutへのimportやAI入力、app databaseへの複製を禁止する。
+- [Alloy: `workout_health_data_boundary.als`](../../spec-models/alloy/workout_health_data_boundary.als) — Health由来read dataをHealth read modelと明示的に有効化された出力先だけへ限定し、WorkoutへのimportやAI入力、app databaseへの複製を禁止する。
+- [Quint: `health_periodic_export.qnt`](../../spec-models/quint/health_periodic_export.qnt) — 設定・権限・定期実行の状態遷移。
+- [Alloy: `health_export_files.als`](../../spec-models/alloy/health_export_files.als) — 固定ファイル名と出力先の一意性。
 - [Alloy: `health_exercise_deduplication.als`](../../spec-models/alloy/health_exercise_deduplication.als) — 運動sessionの代表projection、同一提供元の非完全一致保持、cross-origin重複証拠、kept集合の重複排除を検査する。

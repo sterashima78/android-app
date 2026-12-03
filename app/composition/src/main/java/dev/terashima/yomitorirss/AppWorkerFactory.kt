@@ -31,6 +31,7 @@ fun createAppWorkerFactory(container: AppContainer): WorkerFactory =
     )
     addFactory(container.podcastWorkerFactory)
     addFactory(container.workoutAiWorkerFactory)
+    addFactory(container.healthExportWorkerFactory)
     addFactory(BackupWorkerFactory { container.backupRepository })
     addFactory(
       KnowledgeWorkerFactory(

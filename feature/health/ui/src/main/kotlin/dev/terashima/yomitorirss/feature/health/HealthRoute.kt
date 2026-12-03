@@ -1,6 +1,7 @@
 package dev.terashima.yomitorirss.feature.health
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -47,14 +50,75 @@ fun HealthRoute(
 ) {
   val viewModel: HealthViewModel = viewModel(factory = viewModelFactory)
   val state by viewModel.state.collectAsState()
+  val exportStatus by viewModel.exportStatus.collectAsState()
+  val exportMessage by viewModel.exportMessage.collectAsState()
+  val exportBusy by viewModel.exportBusy.collectAsState()
+  var showExportSettings by remember { mutableStateOf(false) }
+  val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    viewModel.finishScheduledExport(uri?.toString())
+  }
+  val exportPermissions = readPermissions + HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND +
+    HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+  val exportPermissionLauncher = rememberLauncherForActivityResult(
+    PermissionController.createRequestPermissionResultContract(),
+  ) { granted ->
+    viewModel.onPermissionResult()
+    if (granted.containsAll(exportPermissions)) {
+      folderLauncher.launch(null)
+    } else {
+      viewModel.cancelScheduledExport("定期出力には履歴とバックグラウンド読取の権限が必要です")
+    }
+  }
   val permissionLauncher = rememberLauncherForActivityResult(
     PermissionController.createRequestPermissionResultContract(),
   ) {
     viewModel.onPermissionResult()
   }
 
-  HealthScreen(
-    state = state,
+  val startDate = (state as? HealthUiState.Content)?.range?.startDate
+  if (showExportSettings) {
+    AlertDialog(
+      onDismissRequest = { showExportSettings = false },
+      title = { Text("ヘルスデータの定期CSV出力") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(if (exportStatus.enabled) "有効" else "無効")
+          exportStatus.folderName?.let { Text("保存先: $it") }
+          exportStatus.startDate?.let { Text("開始日: $it") }
+          exportStatus.message?.let { Text(it) }
+          exportMessage?.let { Text(it) }
+          Text("約24時間ごとに開始日から現在までを再取得し、専用フォルダの5つの固定CSVを上書きします。既存の同名ファイルも置き換わります。運動のタイトル・メモを含む健康データが選択先へ転送されます。")
+          Text("開始日はヘルス画面で選択した期間の開始日です: ${startDate ?: "未取得"}")
+          if (exportStatus.enabled) {
+            OutlinedButton(onClick = viewModel::disableScheduledExport, enabled = !exportBusy) {
+              Text("定期出力を停止")
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          enabled = startDate != null && !exportBusy,
+          onClick = {
+            if (startDate != null && viewModel.prepareScheduledExport(startDate)) {
+              exportPermissionLauncher.launch(exportPermissions)
+            }
+          },
+        ) { Text(if (exportStatus.enabled) "保存先・開始日を再設定" else "許可して保存先を選択") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showExportSettings = false }) { Text("閉じる") }
+      },
+    )
+  }
+
+  Column(modifier = modifier.fillMaxSize()) {
+    OutlinedButton(
+      onClick = { showExportSettings = true },
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    ) { Text(if (exportStatus.enabled) "定期CSV出力: 有効" else "定期CSV出力の設定") }
+    HealthScreen(
+      state = state,
     onSelectPeriod = viewModel::selectPeriod,
     onSelectDate = viewModel::selectDate,
     onPrevious = viewModel::movePrevious,
@@ -62,8 +126,9 @@ fun HealthRoute(
     onGoToday = viewModel::goToday,
     onRefresh = viewModel::refresh,
     onRequestPermissions = { permissionLauncher.launch(readPermissions) },
-    modifier = modifier,
-  )
+      modifier = Modifier.weight(1f),
+    )
+  }
 }
 
 @Composable
