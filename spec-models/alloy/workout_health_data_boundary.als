@@ -5,9 +5,9 @@
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> HealthReadNeverFeedsWorkoutOrAi
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> OnlyCompletedWorkoutMayWriteHealthData
 // - WORKOUT-HEALTH-BOUNDARY-001@sha256:dcef8ee89badc30a1792ab4b6cdf2c8a2b9026dd06b6603dcbbb67eeb4f7d630 -> NoDerivedWorkoutMetricWrite
-// - HEALTH-READ-OWNERSHIP-001@sha256:12460a4f0cbb60e12271dde26d770437e4e3261ffcc060494fc308328de221c8 -> HealthReadOnlyReachesAllowedDestinations
-// - HEALTH-READ-OWNERSHIP-001@sha256:12460a4f0cbb60e12271dde26d770437e4e3261ffcc060494fc308328de221c8 -> HealthReadNeverPersistsInAppDatabase
-// - HEALTH-READ-OWNERSHIP-001@sha256:12460a4f0cbb60e12271dde26d770437e4e3261ffcc060494fc308328de221c8 -> OnlyCompletedWorkoutMayWriteHealthData
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> HealthReadOnlyReachesAllowedDestinations
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> HealthReadNeverPersistsInAppDatabase
+// - HEALTH-READ-OWNERSHIP-001@sha256:ed1bb79b09c1ea52da84ad4cf8ab33f1308df4317a78fa5fca269320ddd62f29 -> OnlyCompletedWorkoutMayWriteHealthData
 //
 // Scope:
 // This model represents ownership and allowed data-flow relations, not platform
@@ -26,7 +26,7 @@ sig HealthReadDatum {
   flowsTo: set Destination
 }
 
-// Abstract per-datum authorization from an explicit export operation.
+// Abstract per-datum authorization from explicitly enabled and permitted periodic export.
 sig ExplicitExportAuthorization in HealthReadDatum {}
 
 abstract sig HealthWriteSource {}
