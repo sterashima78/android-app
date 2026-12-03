@@ -48,13 +48,63 @@ sealed interface HealthUiState {
   data class Error(val message: String) : HealthUiState
 }
 
+data class HealthExportState(val busy: Boolean = false, val message: String? = null)
+
 class HealthViewModel(
   private val repository: HealthRepository,
   private val clock: Clock = Clock.systemDefaultZone(),
   private val zoneId: ZoneId = ZoneId.systemDefault(),
+  private val csvWriter: HealthCsvWriter? = null,
 ) : ViewModel() {
   private val _state = MutableStateFlow<HealthUiState>(HealthUiState.Loading)
   val state: StateFlow<HealthUiState> = _state.asStateFlow()
+
+  private val _exportState = MutableStateFlow(HealthExportState())
+  val exportState: StateFlow<HealthExportState> = _exportState.asStateFlow()
+  private var pendingExport: Pair<HealthCsvExport, HealthDateRange>? = null
+
+  fun prepareCsvExport(type: HealthCsvExport): String? {
+    val content = _state.value as? HealthUiState.Content ?: return null
+    if (_exportState.value.busy || csvWriter == null) return null
+    pendingExport = type to content.range
+    _exportState.value = HealthExportState(busy = true)
+    return "${type.fileStem}_${content.range.startDate}_${content.range.endDateExclusive.minusDays(1)}.csv"
+  }
+
+  fun finishCsvExport(documentUri: String?) {
+    val request = pendingExport ?: return
+    pendingExport = null
+    if (documentUri == null) {
+      _exportState.value = HealthExportState()
+      return
+    }
+    viewModelScope.launch {
+      try {
+        check(repository.availability() == HealthAvailability.AVAILABLE)
+        check(repository.hasRequiredPermissions())
+        val (type, range) = request
+        if (range.requiresHistory(currentDate())) {
+          check(repository.historyAccess() == HealthHistoryAccess.AVAILABLE)
+        }
+        val start = range.startDate.atStartOfDay(zoneId).toInstant()
+        val end = minOf(range.endDateExclusive.atStartOfDay(zoneId).toInstant(), Instant.now(clock))
+        check(start < end)
+        val overview = repository.readOverview(start, end)
+        check(repository.hasRequiredPermissions())
+        if (range.requiresHistory(currentDate())) {
+          check(repository.historyAccess() == HealthHistoryAccess.AVAILABLE)
+        }
+        checkNotNull(csvWriter).write(documentUri, type.encode(overview))
+        _exportState.value = HealthExportState(message = "CSVを出力しました")
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        _exportState.value = HealthExportState(message = "CSVを出力できませんでした。権限と保存先を確認してください")
+      } finally {
+        if (_exportState.value.busy) _exportState.value = HealthExportState()
+      }
+    }
+  }
 
   private var selectedPeriod = HealthPeriod.DAY
   private var selectedDate = currentDate()
@@ -165,9 +215,12 @@ class HealthViewModel(
 
   private fun currentDate(): LocalDate = LocalDate.ofInstant(Instant.now(clock), zoneId)
 
-  class Factory(private val repository: HealthRepository) : ViewModelProvider.Factory {
+  class Factory(
+    private val repository: HealthRepository,
+    private val csvWriter: HealthCsvWriter? = null,
+  ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = HealthViewModel(repository, csvWriter = csvWriter) as T
   }
 }
 
