@@ -19,7 +19,7 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
       ?: error("Folder unavailable")
   }
 
-  fun write(folder: Uri, type: HealthCsvExport, csv: String) {
+  fun write(folder: Uri, type: HealthCsvExport, csv: String, rememberedUri: Uri?, remember: (Uri) -> Unit) {
     checkPermission(folder)
     val name = "${type.fileStem}.csv"
     val parent = parentUri(folder)
@@ -38,15 +38,19 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
         }
       }
     } ?: error("Cannot list export folder")
-    val uri = resolveFixedExportDocument(matches) {
+    // Once selected, the document identity survives process restarts and delayed listings.
+    val remembered = rememberedUri?.let { DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getDocumentId(it)) }
+    val uri = resolveFixedExportDocument(matches, remembered) {
       DocumentsContract.createDocument(resolver, parent, "text/csv", name)
+        ?.let { DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getDocumentId(it)) }
         ?: error("Cannot create export file")
     }
+    remember(uri)
     // Do not keep creating files if the provider silently changes the requested name.
     val actualName = resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
       ?.use { if (it.moveToFirst()) it.getString(0) else null }
     if (actualName != name) {
-      if (matches.isEmpty()) runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+      if (matches.isEmpty() && rememberedUri == null) runCatching { DocumentsContract.deleteDocument(resolver, uri) }
       error("Unexpected export filename")
     }
     resolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(csv) }
@@ -59,7 +63,11 @@ internal class HealthExportFolder(private val resolver: ContentResolver) {
     DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
 }
 
-internal fun <T> resolveFixedExportDocument(matches: List<T>, create: () -> T): T {
+internal fun <T : Any> resolveFixedExportDocument(matches: List<T>, remembered: T? = null, create: () -> T): T {
   check(matches.size <= 1) { "Duplicate export filename" }
+  if (remembered != null) {
+    check(matches.isEmpty() || matches.single() == remembered) { "Export document identity changed" }
+    return remembered
+  }
   return matches.singleOrNull() ?: create()
 }
