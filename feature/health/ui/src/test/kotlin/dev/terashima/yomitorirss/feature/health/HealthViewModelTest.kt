@@ -4,6 +4,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -190,79 +191,66 @@ class HealthViewModelTest {
   }
 
   @Test
-  fun exportReReadsTheSelectedPeriodOnlyAfterDocumentSelection() = runTest {
+  fun scheduledExportRequiresSelectionAndCanBeStopped() = runTest {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
     try {
-      val repository = FakeHealthRepository()
-      val writes = mutableListOf<Pair<String, String>>()
-      val viewModel = HealthViewModel(repository, FIXED_CLOCK, UTC, HealthCsvWriter { uri, csv ->
-        writes.add(uri to csv)
-      })
+      val controller = FakeExportController()
+      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, controller)
       advanceUntilIdle()
-      assertEquals("daily_summary_2026-08-19_2026-08-19.csv", viewModel.prepareCsvExport(HealthCsvExport.DAILY_SUMMARY))
-      assertTrue(writes.isEmpty())
-      assertEquals(1, repository.readCalls)
-      repository.overview = HealthOverview(dailySummaries = listOf(DailyHealthSummary(LocalDate.parse("2026-08-19"), steps = 10)))
-      viewModel.finishCsvExport("content://test/document")
+      val start = LocalDate.parse("2026-08-12")
+      assertTrue(viewModel.prepareScheduledExport(start))
+      assertFalse(controller.status.value.enabled)
+      viewModel.finishScheduledExport(null)
       advanceUntilIdle()
-      assertEquals(2, repository.readCalls)
-      assertEquals("content://test/document", writes.single().first)
-      assertTrue(writes.single().second.contains("2026-08-19,10,,,,,"))
-      assertFalse(viewModel.exportState.value.busy)
+      assertFalse(controller.status.value.enabled)
+      assertFalse(viewModel.exportBusy.value)
+      assertTrue(viewModel.prepareScheduledExport(start))
+      viewModel.finishScheduledExport("content://test/tree/folder")
+      advanceUntilIdle()
+      assertEquals(start, controller.status.value.startDate)
+      assertEquals(1, controller.configureCalls)
+      viewModel.disableScheduledExport()
+      advanceUntilIdle()
+      assertFalse(controller.status.value.enabled)
     } finally {
       Dispatchers.resetMain()
     }
   }
 
   @Test
-  fun cancellationAndRevokedPermissionDoNotExport() = runTest {
+  fun unsupportedBackgroundReadDoesNotConfigureExport() = runTest {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
     try {
-      val repository = FakeHealthRepository()
-      var writes = 0
-      val viewModel = HealthViewModel(repository, FIXED_CLOCK, UTC, HealthCsvWriter { _, _ -> writes++ })
+      val controller = FakeExportController(supported = false)
+      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, controller)
       advanceUntilIdle()
-      viewModel.prepareCsvExport(HealthCsvExport.BODY_FAT)
-      viewModel.finishCsvExport(null)
+      assertFalse(viewModel.prepareScheduledExport(LocalDate.parse("2026-08-12")))
+      viewModel.finishScheduledExport("content://test/tree/folder")
       advanceUntilIdle()
-      assertEquals(0, writes)
-      assertFalse(viewModel.exportState.value.busy)
-      viewModel.prepareCsvExport(HealthCsvExport.BODY_FAT)
-      repository.hasPermissions = false
-      viewModel.finishCsvExport("content://test/document")
-      advanceUntilIdle()
-      assertEquals(0, writes)
-      assertEquals(1, repository.readCalls)
-      assertFalse(viewModel.exportState.value.busy)
-      assertTrue(viewModel.exportState.value.message != null)
+      assertEquals(0, controller.configureCalls)
+      assertTrue(viewModel.exportMessage.value != null)
     } finally {
       Dispatchers.resetMain()
     }
   }
 
-  @Test
-  fun writeFailureIsReportedAndCanBeRetried() = runTest {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-    try {
-      val viewModel = HealthViewModel(FakeHealthRepository(), FIXED_CLOCK, UTC, HealthCsvWriter { _, _ ->
-        error("synthetic failure")
-      })
-      advanceUntilIdle()
-      viewModel.prepareCsvExport(HealthCsvExport.NUTRITION)
-      viewModel.finishCsvExport("content://test/document")
-      advanceUntilIdle()
-      assertFalse(viewModel.exportState.value.busy)
-      assertTrue(viewModel.exportState.value.message != null)
-      assertTrue(viewModel.prepareCsvExport(HealthCsvExport.NUTRITION) != null)
-    } finally {
-      Dispatchers.resetMain()
+  private class FakeExportController(private val supported: Boolean = true) : HealthExportController {
+    override val status = MutableStateFlow(HealthExportStatus())
+    var configureCalls = 0
+    override fun permissionsSupported() = supported
+    override suspend fun configure(folderUri: String, startDate: LocalDate) {
+      configureCalls++
+      status.value = HealthExportStatus(startDate, "test")
+    }
+    override suspend fun disable() {
+      status.value = HealthExportStatus()
     }
   }
 
   private class FakeHealthRepository(
     private val availability: HealthAvailability = HealthAvailability.AVAILABLE,
-    var hasPermissions: Boolean = true,
-    var overview: HealthOverview = HealthOverview(),
+    private val hasPermissions: Boolean = true,
+    private val overview: HealthOverview = HealthOverview(),
     private val historyAccess: HealthHistoryAccess = HealthHistoryAccess.AVAILABLE,
   ) : HealthRepository {
     var lastStart: Instant? = null
