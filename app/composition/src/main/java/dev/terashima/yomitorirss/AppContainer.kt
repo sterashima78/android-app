@@ -197,6 +197,7 @@ class AppContainer(
   }
 
   internal val healthRepository get() = healthRuntime.healthRepository
+  internal val healthCsvWriter get() = healthRuntime.csvWriter
   internal val libraryRuntime get() = libraryRuntimeDependencies.runtime
   internal val videoRuntime get() = videoRuntimeDependencies.runtime
   internal val libraryWorkerRuntime get() = libraryRuntime.workerRuntime
